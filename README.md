@@ -5,6 +5,8 @@
 - **Claude Code** — терминал (CLI) + расширение VS Code
 - расширения VS Code: **Python, Prettier, ESLint, GitLens**
 - основные **плагины** Claude Code
+- **правила для Claude** в `~/.claude/CLAUDE.md`: работа через субагентов, экономия токенов, проверка перед «готово» (если файл уже есть — правила дописываются в конец, твоё не трогается)
+- **MCP**: Telegram, MAX, WhatsApp, VK и Playwright (браузер). Вход в мессенджеры — один раз, инструкция появится в конце установки
 - папку проекта `~/claude-projects/my-first-project` (src, docs, README, CLAUDE.md, .gitignore, git init)
 - в конце — **проверка**: версии программ, PATH и расширения (`[OK]` / `[!!]`)
 
@@ -31,5 +33,6 @@ VS Code откроется сам с проектом → значок Claude с
 - VS Code: https://code.visualstudio.com
 - Node.js (кнопка LTS): https://nodejs.org
 - Git: https://git-scm.com/downloads
+- uv: https://docs.astral.sh/uv/
 - Python: https://www.python.org/downloads
 - Claude Code: в VS Code `Ctrl/Cmd+Shift+X` → «Claude Code» → Install

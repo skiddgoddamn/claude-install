@@ -1,75 +1,172 @@
 # Установка и настройка всего за 1 команду (Windows 10/11, PowerShell):
 #   irm https://raw.githubusercontent.com/skiddgoddamn/claude-install/main/install.ps1 | iex
 $ErrorActionPreference = 'Continue'
-function Say($t) { Write-Host "`n==> $t" -ForegroundColor Cyan }
+try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
+$RAW   = 'https://raw.githubusercontent.com/skiddgoddamn/claude-install/main'
+$TOTAL = 9; $script:N = 0
+
+function Banner {
+  Write-Host ''
+  Write-Host '  ╔══════════════════════════════════════════════════════╗' -ForegroundColor Magenta
+  Write-Host '  ║        ⚡  CLAUDE CODE — установка за 1 команду        ║' -ForegroundColor Magenta
+  Write-Host '  ╚══════════════════════════════════════════════════════╝' -ForegroundColor Magenta
+  Write-Host '  Займёт 5–15 минут. Можно пить чай — всё само.' -ForegroundColor DarkGray
+}
+function Step($title, $what) {
+  $script:N++
+  Write-Host ''
+  Write-Host ("  ━━━ [{0}/{1}] {2} " -f $script:N, $TOTAL, $title) -ForegroundColor Cyan
+  Write-Host ("      ℹ  {0}" -f $what) -ForegroundColor DarkGray
+}
+function Ok($t)   { Write-Host "      ✔  $t" -ForegroundColor Green }
+function Warn($t) { Write-Host "      ⚠  $t" -ForegroundColor Yellow }
 function RefreshPath {
   $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-  foreach ($d in "$env:APPDATA\npm", "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin", "$env:ProgramFiles\Microsoft VS Code\bin") {
+  foreach ($d in "$env:APPDATA\npm", "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin", "$env:ProgramFiles\Microsoft VS Code\bin", "$HOME\.local\bin") {
     if ((Test-Path $d) -and ($env:Path -notlike "*$d*")) { $env:Path += ";$d" }
   }
 }
+function Winget($id, $name) {
+  winget install --id $id -e --silent --accept-source-agreements --accept-package-agreements *> $null
+  Ok $name
+}
+function McpAdd($name) { # McpAdd name -- команда...
+  claude mcp remove $name -s user *> $null
+  claude mcp add $name -s user @args *> $null
+  if ($LASTEXITCODE -eq 0) { Ok "MCP $name подключён" } else { Warn "MCP $name не подключился" }
+}
 
+Banner
 if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
-  Write-Host "Нет winget. Обнови 'App Installer' в Microsoft Store и запусти снова." -ForegroundColor Red; return
+  Write-Host "  Нет winget. Обнови 'App Installer' в Microsoft Store и запусти снова." -ForegroundColor Red; return
 }
 
-# 1. Программы
-Say 'Ставлю VS Code, Git, Node.js LTS и Python 3 (может спросить разрешение - жми Да)'
-foreach ($id in 'Microsoft.VisualStudioCode','Git.Git','OpenJS.NodeJS.LTS','Python.Python.3.13') {
-  winget install --id $id -e --silent --accept-source-agreements --accept-package-agreements
-}
+# 1
+Step 'Программы' 'VS Code — редактор кода; Git — история изменений; Node.js и Python — на них работают Claude и MCP; uv — менеджер Python-пакетов; Chrome — для браузерного MCP.'
+Write-Host '      (если Windows спросит «Разрешить изменения?» — жми Да)' -ForegroundColor DarkGray
+Winget 'Microsoft.VisualStudioCode' 'VS Code'
+Winget 'Git.Git' 'Git'
+Winget 'OpenJS.NodeJS.LTS' 'Node.js LTS'
+Winget 'Python.Python.3.13' 'Python 3'
+Winget 'astral-sh.uv' 'uv'
+Winget 'Google.Chrome' 'Google Chrome'
 RefreshPath
 
-# 2. Claude Code CLI + расширения VS Code
-Say 'Ставлю Claude Code (терминал)'
-npm install -g @anthropic-ai/claude-code
+# 2
+Step 'Claude Code (терминал)' 'Сам ИИ-агент: пишет код, правит файлы, запускает команды. Команда в терминале: claude'
+npm install -g @anthropic-ai/claude-code *> $null
 RefreshPath
+if (Get-Command claude -ErrorAction SilentlyContinue) { Ok 'claude установлен' } else { Warn 'claude не найден — перезапусти PowerShell и запусти команду снова' }
 
-Say 'Ставлю расширения VS Code: Claude Code, Python, Prettier, ESLint, GitLens'
-foreach ($ext in 'anthropic.claude-code','ms-python.python','esbenp.prettier-vscode','dbaeumer.vscode-eslint','eamodio.gitlens') {
-  code --install-extension $ext --force
+# 3
+$EXTS = [ordered]@{
+  'anthropic.claude-code'  = 'Claude Code — чат с ИИ прямо в VS Code'
+  'ms-python.python'       = 'Python — подсветка и запуск Python'
+  'esbenp.prettier-vscode' = 'Prettier — автоформатирование кода'
+  'dbaeumer.vscode-eslint' = 'ESLint — ищет ошибки в JavaScript'
+  'eamodio.gitlens'        = 'GitLens — кто и когда менял строку'
 }
+Step 'Расширения VS Code' 'Делают редактор удобнее.'
+foreach ($e in $EXTS.Keys) { code --install-extension $e --force *> $null; Ok $EXTS[$e] }
 
-# 3. Плагины Claude Code
-Say 'Ставлю плагины Claude Code'
+# 4
+Step 'Плагины Claude Code' 'Готовые навыки: суперсилы для планирования, дизайн, свежая документация библиотек (Context7), коммиты, GitHub.'
 foreach ($m in 'anthropics/claude-plugins-official','https://github.com/DietrichGebert/ponytail','https://github.com/pbakaus/impeccable','https://github.com/Leonxlnx/taste-skill') {
-  claude plugin marketplace add $m
+  claude plugin marketplace add $m *> $null
 }
 foreach ($p in 'superpowers@claude-plugins-official','frontend-design@claude-plugins-official','context7@claude-plugins-official','commit-commands@claude-plugins-official','github@claude-plugins-official','ponytail@ponytail','impeccable@impeccable','taste-skill@taste-skill') {
-  claude plugin install $p
+  claude plugin install $p *> $null; Ok $p
 }
 
-# 4. Базовая структура проекта
+# 5
+Step 'Правила для Claude (CLAUDE.md)' 'Общие инструкции: работать через субагентов, экономить токены, проверять перед «готово». Файл: ~/.claude/CLAUDE.md'
+$cdir = Join-Path $HOME '.claude'; New-Item -ItemType Directory -Force -Path $cdir | Out-Null
+$cmd = Join-Path $cdir 'CLAUDE.md'
+$tpl = (Invoke-WebRequest -UseBasicParsing "$RAW/CLAUDE.md.template").Content
+if ($tpl -is [byte[]]) { $tpl = [Text.Encoding]::UTF8.GetString($tpl) }
+if (-not (Test-Path $cmd)) { [IO.File]::WriteAllText($cmd, $tpl, (New-Object Text.UTF8Encoding $false)); Ok 'CLAUDE.md создан' }
+elseif ((Get-Content $cmd -Raw -Encoding UTF8) -notmatch 'claude-install:start') { [IO.File]::AppendAllText($cmd, "`n`n$tpl", (New-Object Text.UTF8Encoding $false)); Ok 'правила добавлены в конец твоего CLAUDE.md' }
+else { Ok 'правила уже есть — не трогаю' }
+
+# 6
+$MCP = Join-Path $HOME 'claude-mcp'
+Step 'MCP: Telegram, MAX, WhatsApp, VK' "MCP = «руки» Claude в мессенджерах: читать чаты, искать, отправлять сообщения. Код кладу в $MCP"
+New-Item -ItemType Directory -Force -Path $MCP | Out-Null
+foreach ($r in 'telegram-mcp','max-mcp','whatsapp-mcp') {
+  $d = Join-Path $MCP $r
+  if (Test-Path "$d\.git") { git -C $d pull -q *> $null } else { git clone -q "https://github.com/skiddgoddamn/$r.git" $d *> $null }
+}
+$tg = Join-Path $MCP 'telegram-mcp'; $mx = Join-Path $MCP 'max-mcp'; $wa = Join-Path $MCP 'whatsapp-mcp'
+if (-not (Test-Path "$tg\.env")) { Copy-Item "$tg\.env.example" "$tg\.env" }
+uv --directory $tg sync -q *> $null
+uv --directory $mx sync -q *> $null
+Push-Location $wa; npm install --silent *> $null; Pop-Location
+McpAdd 'telegram-mcp' '--' uv --directory $tg run main.py
+McpAdd 'max-mcp'      '--' uv --directory $mx run python -m max_mcp.server
+McpAdd 'whatsapp'     '--' cmd /c "$wa\run-mcp.cmd"
+McpAdd 'vk' '-e' 'VK_ACCESS_TOKEN=ВСТАВЬ_ТОКЕН' '--' cmd /c npx -y full-vk-mcp
+
+# 7
+Step 'MCP: Playwright (браузер)' 'Claude сам открывает сайты, кликает, заполняет формы и делает скриншоты.'
+McpAdd 'playwright' '--' cmd /c npx -y '@playwright/mcp@latest'
+
+# 8
 $proj = Join-Path $HOME 'claude-projects\my-first-project'
-Say "Создаю проект: $proj"
+Step 'Папка первого проекта' "$proj — src (код), docs (заметки), README, CLAUDE.md, .gitignore, git."
 if (-not (Test-Path $proj)) {
   New-Item -ItemType Directory -Force -Path "$proj\src","$proj\docs" | Out-Null
   Set-Content -Encoding utf8 "$proj\README.md" "# My first project`n`nОткрой папку в VS Code и напиши Claude, что хочешь сделать."
   Set-Content -Encoding utf8 "$proj\CLAUDE.md" "# Проект`n`n- Код в src/, заметки в docs/.`n- Отвечай по-русски, объясняй просто."
   Set-Content -Encoding utf8 "$proj\.gitignore" "node_modules/`n.venv/`n__pycache__/`n.env`n.DS_Store"
-  git -C $proj init -q 2>$null
-} else { Write-Host 'Папка уже есть - не трогаю.' }
+  git -C $proj init -q *> $null
+  Ok 'создана'
+} else { Ok 'уже есть — не трогаю' }
 
-# 5. Проверка версий и PATH
-Say 'Проверка'
+# 9
+Step 'Проверка' 'Версии программ и где они лежат (PATH).'
 $ok = $true
-$checks = [ordered]@{ 'VS Code'='code'; 'Git'='git'; 'Node.js'='node'; 'npm'='npm'; 'Python'='python'; 'Claude Code'='claude' }
+$checks = [ordered]@{ 'VS Code'='code'; 'Git'='git'; 'Node.js'='node'; 'npm'='npm'; 'Python'='python'; 'uv'='uv'; 'Claude Code'='claude' }
 foreach ($name in $checks.Keys) {
-  $cmd = $checks[$name]
-  $c = Get-Command $cmd -ErrorAction SilentlyContinue
-  if ($c) {
-    $v = (& $cmd --version 2>$null | Select-Object -First 1)
-    Write-Host ("  [OK] {0,-12} {1,-20} {2}" -f $name, $v, $c.Source) -ForegroundColor Green
-  } else {
-    Write-Host ("  [!!] {0,-12} не найден в PATH" -f $name) -ForegroundColor Red; $ok = $false
-  }
+  $c = Get-Command $checks[$name] -ErrorAction SilentlyContinue
+  if ($c) { $v = (& $checks[$name] --version 2>$null | Select-Object -First 1); Write-Host ("      ✔  {0,-12} {1,-22} {2}" -f $name, $v, $c.Source) -ForegroundColor Green }
+  else { Write-Host ("      ✘  {0,-12} не найден в PATH" -f $name) -ForegroundColor Red; $ok = $false }
 }
-$exts = (code --list-extensions 2>$null)
-foreach ($ext in 'anthropic.claude-code','ms-python.python','esbenp.prettier-vscode','dbaeumer.vscode-eslint','eamodio.gitlens') {
-  if ($exts -contains $ext) { Write-Host "  [OK] расширение $ext" -ForegroundColor Green }
-  else { Write-Host "  [!!] расширение $ext не установлено" -ForegroundColor Red; $ok = $false }
-}
+$have = (code --list-extensions 2>$null)
+foreach ($e in $EXTS.Keys) { if ($have -notcontains $e) { Write-Host "      ✘  расширение $e" -ForegroundColor Red; $ok = $false } }
+if ($ok) { Ok 'все расширения на месте' }
+Write-Host ''; Write-Host '      MCP-серверы:' -ForegroundColor DarkGray
+claude mcp list 2>$null | ForEach-Object { Write-Host "        $_" -ForegroundColor DarkGray }
 
-if ($ok) { Say 'Готово! VS Code откроется с проектом - нажми значок Claude справа сверху и Sign in.' }
-else { Say 'Почти готово. Что-то с [!!] - закрой PowerShell, открой заново и запусти команду ещё раз.' }
+# Памятка
+$guide = @"
+
+  ╔══════════════════════════════════════════════════════╗
+  ║                 📘  КАК ПОЛЬЗОВАТЬСЯ                  ║
+  ╚══════════════════════════════════════════════════════╝
+
+  1. VS Code сейчас откроется с папкой проекта.
+     Справа сверху значок Claude → Sign in (вход через аккаунт claude.ai).
+  2. Пиши задачу обычными словами: «сделай сайт-визитку», «найди ошибку».
+     Claude сам создаст файлы и спросит разрешение на команды.
+  3. Или в терминале: зайди в папку проекта и набери  claude
+
+  🔌 ВХОД В МЕССЕНДЖЕРЫ (один раз, когда понадобится):
+  • Telegram: возьми api_id и api_hash на https://my.telegram.org/apps,
+    впиши в $tg\.env, затем:
+      uv --directory "$tg" run session_string_generator.py
+    полученную строку вставь в .env как TELEGRAM_SESSION_STRING=...
+  • MAX:      uv --directory "$mx" run python -m max_mcp.auth login-qr
+  • WhatsApp: запусти  "$wa\run-mcp.cmd"  и отсканируй QR телефоном
+              (WhatsApp → Связанные устройства), потом закрой окно.
+  • VK:       получи токен на https://vkhost.github.io и выполни:
+      claude mcp remove vk -s user
+      claude mcp add vk -s user -e VK_ACCESS_TOKEN=ТВОЙ_ТОКЕН -- cmd /c npx -y full-vk-mcp
+  • Playwright работает сразу: «открой сайт ... и сделай скриншот».
+
+  💡 Полезное в чате Claude:  /help — помощь,  /mcp — статус MCP,
+     /clear — новый разговор,  Esc — остановить ответ.
+"@
+Write-Host $guide -ForegroundColor White
+if ($ok) { Write-Host '  ✅  ГОТОВО!' -ForegroundColor Green }
+else { Write-Host '  ⚠  Почти готово. Пункты с ✘ — закрой PowerShell, открой заново и запусти команду ещё раз.' -ForegroundColor Yellow }
 code $proj
