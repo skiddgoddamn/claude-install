@@ -1,6 +1,14 @@
 # ⚡ Claude Code — установка одной командой
 
-Ставит **Node.js, Git, VS Code, Claude Code** (расширение + терминал) и основные **плагины**.
+Одна команда ставит и настраивает:
+- **VS Code**, **Git**, **Node.js LTS**, **Python 3**
+- **Claude Code** — терминал (CLI) + расширение VS Code
+- расширения VS Code: **Python, Prettier, ESLint, GitLens**
+- основные **плагины** Claude Code
+- папку проекта `~/claude-projects/my-first-project` (src, docs, README, CLAUDE.md, .gitignore, git init)
+- в конце — **проверка**: версии программ, PATH и расширения (`[OK]` / `[!!]`)
+
+Запускать повторно безопасно: уже установленное пропускается.
 
 ## 🍎 Mac
 Терминал (`Cmd+Пробел` → «Терминал»), вставь:
@@ -17,10 +25,11 @@ irm https://raw.githubusercontent.com/skiddgoddamn/claude-install/main/install.p
 На «Разрешить изменения?» жми **Да**.
 
 ## Потом
-Открой **VS Code** → значок Claude справа сверху → **Sign in**.
+VS Code откроется сам с проектом → значок Claude справа сверху → **Sign in**.
 
 ## Не сработало? Руками
 - VS Code: https://code.visualstudio.com
 - Node.js (кнопка LTS): https://nodejs.org
 - Git: https://git-scm.com/downloads
+- Python: https://www.python.org/downloads
 - Claude Code: в VS Code `Ctrl/Cmd+Shift+X` → «Claude Code» → Install
