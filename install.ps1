@@ -29,7 +29,8 @@ function RefreshPath {
     if ((Test-Path $d) -and ($env:Path -notlike "*$d*")) { $env:Path += ";$d" }
   }
 }
-function Winget($id, $name) {
+function Winget($id, $name, $present) {
+  if ($present) { Ok "$name уже установлен"; return }
   winget install --id $id -e --source winget --silent --accept-source-agreements --accept-package-agreements *>> $LOG
   $code = $LASTEXITCODE
   # -1978335189 / -1978335135 = уже установлено, обновлять нечего
@@ -45,9 +46,10 @@ function InstallVSCode {
   } catch { Warn "VS Code не скачался: $_" }
 }
 function McpAdd($name) { # McpAdd name -- команда...
-  claude mcp remove $name -s user *> $null
-  claude mcp add $name -s user @args *> $null
-  if ($LASTEXITCODE -eq 0) { Ok "MCP $name подключён" } else { Warn "MCP $name не подключился" }
+  $out = claude mcp add $name -s user @args 2>&1 | Out-String
+  if ($LASTEXITCODE -eq 0) { Ok "MCP $name подключён" }
+  elseif ($out -match 'already exists') { Ok "MCP $name уже подключён" }
+  else { Add-Content $LOG $out; Warn "MCP $name не подключился" }
 }
 
 Banner
@@ -58,12 +60,13 @@ if (-not (Has winget)) {
 # 1
 Step 'Программы' 'VS Code — редактор кода; Git — история изменений; Node.js и Python — на них работают Claude и MCP; uv — менеджер Python-пакетов; Chrome — для браузерного MCP.'
 Write-Host '      (если Windows спросит «Разрешить изменения?» — жми Да)' -ForegroundColor DarkGray
-Winget 'Microsoft.VisualStudioCode' 'VS Code'
-Winget 'Git.Git' 'Git'
-Winget 'OpenJS.NodeJS.LTS' 'Node.js LTS'
-Winget 'Python.Python.3.13' 'Python 3'
-Winget 'astral-sh.uv' 'uv'
-Winget 'Google.Chrome' 'Google Chrome'
+RefreshPath
+Winget 'Microsoft.VisualStudioCode' 'VS Code' (Has code)
+Winget 'Git.Git' 'Git' (Has git)
+Winget 'OpenJS.NodeJS.LTS' 'Node.js LTS' (Has npm.cmd)
+Winget 'Python.Python.3.13' 'Python 3' (Get-Command python -All -ErrorAction SilentlyContinue | Where-Object { $_.Source -notlike '*WindowsApps*' })
+Winget 'astral-sh.uv' 'uv' (Has uv)
+Winget 'Google.Chrome' 'Google Chrome' (@($env:ProgramFiles, ${env:ProgramFiles(x86)}, $env:LOCALAPPDATA) | Where-Object { $_ -and (Test-Path "$_\Google\Chrome\Application\chrome.exe") })
 RefreshPath
 if (-not (Has code)) { Warn 'VS Code не найден — ставлю напрямую с сайта'; InstallVSCode; RefreshPath }
 # ярлык на рабочем столе (установщик сам его не создаёт)
@@ -75,11 +78,13 @@ if ($vsExe) {
 
 # 2
 Step 'Claude Code (терминал)' 'Сам ИИ-агент: пишет код, правит файлы, запускает команды. Команда в терминале: claude'
-# официальный установщик (не зависит от Node.js); в отдельном процессе, чтобы его exit не закрыл это окно
-powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://claude.ai/install.ps1 | iex' *>> $LOG
-RefreshPath
-if (-not (Has claude) -and (Has npm.cmd)) { # запасной путь; npm.cmd, потому что npm.ps1 блокируется политикой PowerShell
-  npm.cmd install -g @anthropic-ai/claude-code *>> $LOG; RefreshPath
+if (-not (Has claude)) {
+  # официальный установщик (не зависит от Node.js); в отдельном процессе, чтобы его exit не закрыл это окно
+  powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://claude.ai/install.ps1 | iex' *>> $LOG
+  RefreshPath
+  if (-not (Has claude) -and (Has npm.cmd)) { # запасной путь; npm.cmd, потому что npm.ps1 блокируется политикой PowerShell
+    npm.cmd install -g @anthropic-ai/claude-code *>> $LOG; RefreshPath
+  }
 }
 $localBin = Join-Path $HOME '.local\bin'
 $userPath = [Environment]::GetEnvironmentVariable('Path','User')
@@ -98,7 +103,9 @@ $EXTS = [ordered]@{
 }
 Step 'Расширения VS Code' 'Делают редактор удобнее.'
 if (Has code) {
+  $have = code --list-extensions 2>$null
   foreach ($e in $EXTS.Keys) {
+    if ($have -contains $e) { Ok "$($EXTS[$e]) - уже есть"; continue }
     code --install-extension $e --force *>> $LOG
     if ($LASTEXITCODE -eq 0) { Ok $EXTS[$e] } else { Warn "расширение $e не установилось" }
   }
@@ -107,12 +114,17 @@ if (Has code) {
 # 4
 Step 'Плагины Claude Code' 'Готовые навыки: суперсилы для планирования, дизайн, свежая документация библиотек (Context7), коммиты, GitHub.'
 if (Has claude) {
-  foreach ($m in 'anthropics/claude-plugins-official','https://github.com/DietrichGebert/ponytail','https://github.com/pbakaus/impeccable','https://github.com/Leonxlnx/taste-skill') {
-    claude plugin marketplace add $m *>> $LOG
-  }
+  $installed = claude plugin list 2>$null | Out-String
+  $need = @()
   foreach ($p in 'superpowers@claude-plugins-official','frontend-design@claude-plugins-official','context7@claude-plugins-official','commit-commands@claude-plugins-official','github@claude-plugins-official','ponytail@ponytail','impeccable@impeccable','taste-skill@taste-skill') {
-    claude plugin install $p *>> $LOG
-    if ($LASTEXITCODE -eq 0) { Ok $p } else { Warn "плагин $p не установился" }
+    if ($installed.Contains($p)) { Ok "$p - уже есть" } else { $need += $p }
+  }
+  if ($need) {
+    foreach ($m in 'anthropics/claude-plugins-official','https://github.com/DietrichGebert/ponytail','https://github.com/pbakaus/impeccable','https://github.com/Leonxlnx/taste-skill') { claude plugin marketplace add $m *>> $LOG }
+    foreach ($p in $need) {
+      claude plugin install $p *>> $LOG
+      if ($LASTEXITCODE -eq 0) { Ok $p } else { Warn "плагин $p не установился" }
+    }
   }
 } else { Warn 'пропускаю: claude не установлен' }
 
@@ -141,7 +153,7 @@ $tg = Join-Path $MCP 'telegram-mcp'; $mx = Join-Path $MCP 'max-mcp'; $wa = Join-
 if (-not (Test-Path "$tg\.env")) { Copy-Item "$tg\.env.example" "$tg\.env" }
 uv --directory $tg sync -q *> $null
 uv --directory $mx sync -q *> $null
-Push-Location $wa; npm.cmd install --silent *>> $LOG; Pop-Location
+if (-not (Test-Path "$wa\node_modules")) { Push-Location $wa; npm.cmd install --silent *>> $LOG; Pop-Location }
 McpAdd 'telegram-mcp' '--' uv --directory $tg run main.py
 McpAdd 'max-mcp'      '--' uv --directory $mx run python -m max_mcp.server
 McpAdd 'whatsapp'     '--' cmd /c "$wa\run-mcp.cmd"
