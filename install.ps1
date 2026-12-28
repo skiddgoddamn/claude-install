@@ -165,16 +165,18 @@ Step 'MCP: Playwright (браузер)' 'Claude сам открывает сай
 if (Has claude) { McpAdd 'playwright' '--' cmd /c npx -y '@playwright/mcp@latest' } else { Warn 'пропускаю: claude не установлен' }
 
 # 8
-$proj = Join-Path $HOME 'claude-projects\my-first-project'
-Step 'Папка первого проекта' "$proj — src (код), docs (заметки), README, CLAUDE.md, .gitignore, git."
-if (-not (Test-Path $proj)) {
-  New-Item -ItemType Directory -Force -Path "$proj\src","$proj\docs" | Out-Null
-  Set-Content -Encoding utf8 "$proj\README.md" "# My first project`n`nОткрой папку в VS Code и напиши Claude, что хочешь сделать."
-  Set-Content -Encoding utf8 "$proj\CLAUDE.md" "# Проект`n`n- Код в src/, заметки в docs/.`n- Отвечай по-русски, объясняй просто."
-  Set-Content -Encoding utf8 "$proj\.gitignore" "node_modules/`n.venv/`n__pycache__/`n.env`n.DS_Store"
-  if (Has git) { git -C $proj init -q *> $null }
-  Ok 'создана'
-} else { Ok 'уже есть — не трогаю' }
+$root = Join-Path $HOME 'projects'
+$proj = Join-Path $root 'my-first-project'
+Step 'Папка проектов' "$root — все проекты тут: общий CLAUDE.md, внутри первый проект (src, docs, git)."
+New-Item -ItemType Directory -Force -Path "$proj\src","$proj\docs" | Out-Null
+function NewFile($path, $text) { if (-not (Test-Path $path)) { [IO.File]::WriteAllText($path, $text, (New-Object Text.UTF8Encoding $false)) } } # своё не перезаписываем
+NewFile "$root\CLAUDE.md" "# Папка проектов`n`n- Каждый проект - отдельная папка внутри, со своим CLAUDE.md и git. Новый проект создавай новой папкой.`n- CLAUDE.md проекта главнее этого.`n- Отвечай по-русски, объясняй просто.`n- Временные файлы и секреты не коммить.`n"
+NewFile "$root\README.md" "# Мои проекты`n`nОткрой эту папку в VS Code и напиши Claude, что хочешь сделать.`n"
+NewFile "$proj\README.md" "# My first project`n"
+NewFile "$proj\CLAUDE.md" "# Проект`n`n- Код в src/, заметки в docs/.`n"
+NewFile "$proj\.gitignore" "node_modules/`n.venv/`n__pycache__/`n.env`n.DS_Store`n"
+if ((Has git) -and -not (Test-Path "$proj\.git")) { git -C $proj init -q *> $null }
+Ok 'готова'
 
 # 9
 Step 'Проверка' 'Версии программ и где они лежат (PATH).'
@@ -199,11 +201,11 @@ $guide = @"
   ║                 📘  КАК ПОЛЬЗОВАТЬСЯ                  ║
   ╚══════════════════════════════════════════════════════╝
 
-  1. VS Code сейчас откроется с папкой проекта.
+  1. VS Code сейчас откроется с папкой projects.
      Справа сверху значок Claude → Sign in (вход через аккаунт claude.ai).
   2. Пиши задачу обычными словами: «сделай сайт-визитку», «найди ошибку».
      Claude сам создаст файлы и спросит разрешение на команды.
-  3. Или в терминале: зайди в папку проекта и набери  claude
+  3. Или в терминале: зайди в папку projects и набери  claude
 
   🔌 ВХОД В МЕССЕНДЖЕРЫ (один раз, когда понадобится):
   • Telegram: возьми api_id и api_hash на https://my.telegram.org/apps,
@@ -224,4 +226,4 @@ $guide = @"
 Write-Host $guide -ForegroundColor White
 if ($ok) { Write-Host '  ✅  ГОТОВО!' -ForegroundColor Green }
 else { Write-Host '  ⚠  Почти готово. Пункты с ✘ — закрой PowerShell, открой заново и запусти команду ещё раз.' -ForegroundColor Yellow }
-if (Has code) { code $proj }
+if (Has code) { code $root }

@@ -7,7 +7,7 @@
 - основные **плагины** Claude Code
 - **правила для Claude** в `~/.claude/CLAUDE.md`: работа через субагентов, экономия токенов, проверка перед «готово» (если файл уже есть — правила дописываются в конец, твоё не трогается)
 - **MCP**: Telegram, MAX, WhatsApp, VK и Playwright (браузер). Вход в мессенджеры — один раз, инструкция появится в конце установки
-- папку проекта `~/claude-projects/my-first-project` (src, docs, README, CLAUDE.md, .gitignore, git init)
+- папку `~/projects` для всех проектов (общий CLAUDE.md), внутри `my-first-project` (src, docs, git init)
 - в конце — **проверка**: версии программ, PATH и расширения (`[OK]` / `[!!]`)
 
 Запускать повторно безопасно: уже установленное пропускается.
@@ -27,7 +27,7 @@ irm https://raw.githubusercontent.com/skiddgoddamn/claude-install/main/install.p
 На «Разрешить изменения?» жми **Да**.
 
 ## Потом
-VS Code откроется сам с проектом → значок Claude справа сверху → **Sign in**.
+VS Code откроется сам с папкой projects → значок Claude справа сверху → **Sign in**.
 
 ## Не сработало? Руками
 - VS Code: https://code.visualstudio.com

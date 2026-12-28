@@ -100,15 +100,17 @@ step "MCP: Playwright (браузер)" "Claude сам открывает сай
 mcp_add playwright -- npx -y @playwright/mcp@latest
 
 # 8
-PROJ="$HOME/claude-projects/my-first-project"
-step "Папка первого проекта" "$PROJ — src (код), docs (заметки), README, CLAUDE.md, .gitignore, git."
-if [ ! -d "$PROJ" ]; then
-  mkdir -p "$PROJ/src" "$PROJ/docs"
-  printf '# My first project\n\nОткрой папку в VS Code и напиши Claude, что хочешь сделать.\n' > "$PROJ/README.md"
-  printf '# Проект\n\n- Код в src/, заметки в docs/.\n- Отвечай по-русски, объясняй просто.\n' > "$PROJ/CLAUDE.md"
-  printf 'node_modules/\n.venv/\n__pycache__/\n.env\n.DS_Store\n' > "$PROJ/.gitignore"
-  git -C "$PROJ" init -q 2>/dev/null; ok "создана"
-else ok "уже есть — не трогаю"; fi
+ROOT="$HOME/projects"; PROJ="$ROOT/my-first-project"
+step "Папка проектов" "$ROOT — все проекты тут: общий CLAUDE.md, внутри первый проект (src, docs, git)."
+mkdir -p "$PROJ/src" "$PROJ/docs"
+new_file() { [ -e "$1" ] || printf "$2" > "$1"; } # своё не перезаписываем
+new_file "$ROOT/CLAUDE.md" '# Папка проектов\n\n- Каждый проект - отдельная папка внутри, со своим CLAUDE.md и git. Новый проект создавай новой папкой.\n- CLAUDE.md проекта главнее этого.\n- Отвечай по-русски, объясняй просто.\n- Временные файлы и секреты не коммить.\n'
+new_file "$ROOT/README.md" '# Мои проекты\n\nОткрой эту папку в VS Code и напиши Claude, что хочешь сделать.\n'
+new_file "$PROJ/README.md" '# My first project\n'
+new_file "$PROJ/CLAUDE.md" '# Проект\n\n- Код в src/, заметки в docs/.\n'
+new_file "$PROJ/.gitignore" 'node_modules/\n.venv/\n__pycache__/\n.env\n.DS_Store\n'
+[ -d "$PROJ/.git" ] || git -C "$PROJ" init -q 2>/dev/null
+ok "готова"
 
 # 9
 step "Проверка" "Версии программ и где они лежат (PATH)."
@@ -132,11 +134,11 @@ cat <<GUIDE
   ║                 📘  КАК ПОЛЬЗОВАТЬСЯ                  ║
   ╚══════════════════════════════════════════════════════╝
 
-  1. VS Code сейчас откроется с папкой проекта.
+  1. VS Code сейчас откроется с папкой projects.
      Справа сверху значок Claude → Sign in (вход через аккаунт claude.ai).
   2. Пиши задачу обычными словами: «сделай сайт-визитку», «найди ошибку».
      Claude сам создаст файлы и спросит разрешение на команды.
-  3. Или в Терминале: зайди в папку проекта и набери  claude
+  3. Или в Терминале: зайди в папку projects и набери  claude
 
   🔌 ВХОД В МЕССЕНДЖЕРЫ (один раз, когда понадобится):
   • Telegram: возьми api_id и api_hash на https://my.telegram.org/apps,
@@ -156,4 +158,4 @@ cat <<GUIDE
 GUIDE
 if [ "$OK" = 1 ]; then printf "\n  ${G}✅  ГОТОВО!${X}\n"
 else printf "\n  ${Y}⚠  Почти готово. Пункты с ✘ — закрой Терминал, открой заново и запусти команду ещё раз.${X}\n"; fi
-code "$PROJ" 2>/dev/null || open -a "Visual Studio Code" "$PROJ" 2>/dev/null || true
+code "$ROOT" 2>/dev/null || open -a "Visual Studio Code" "$ROOT" 2>/dev/null || true
