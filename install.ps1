@@ -2,6 +2,8 @@
 #   irm https://raw.githubusercontent.com/skiddgoddamn/claude-install/main/install.ps1 | iex
 $ErrorActionPreference = 'Continue'
 try { [Console]::OutputEncoding = [Text.Encoding]::UTF8 } catch {}
+try { [Net.ServicePointManager]::SecurityProtocol = [Net.ServicePointManager]::SecurityProtocol -bor [Net.SecurityProtocolType]::Tls12 } catch {}
+$LOG = Join-Path $env:TEMP 'claude-install.log'
 $RAW   = 'https://raw.githubusercontent.com/skiddgoddamn/claude-install/main'
 $TOTAL = 9; $script:N = 0
 
@@ -20,15 +22,27 @@ function Step($title, $what) {
 }
 function Ok($t)   { Write-Host "      ✔  $t" -ForegroundColor Green }
 function Warn($t) { Write-Host "      ⚠  $t" -ForegroundColor Yellow }
+function Has($cmd) { [bool](Get-Command $cmd -ErrorAction SilentlyContinue) }
 function RefreshPath {
   $env:Path = [Environment]::GetEnvironmentVariable('Path','Machine') + ';' + [Environment]::GetEnvironmentVariable('Path','User')
-  foreach ($d in "$env:APPDATA\npm", "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin", "$env:ProgramFiles\Microsoft VS Code\bin", "$HOME\.local\bin") {
+  foreach ($d in "$env:APPDATA\npm", "$env:LOCALAPPDATA\Programs\Microsoft VS Code\bin", "$env:ProgramFiles\Microsoft VS Code\bin", "$HOME\.local\bin", "$env:ProgramFiles\Git\cmd", "$env:ProgramFiles\nodejs", "$env:LOCALAPPDATA\Microsoft\WinGet\Links") {
     if ((Test-Path $d) -and ($env:Path -notlike "*$d*")) { $env:Path += ";$d" }
   }
 }
 function Winget($id, $name) {
-  winget install --id $id -e --silent --accept-source-agreements --accept-package-agreements *> $null
-  Ok $name
+  winget install --id $id -e --source winget --silent --accept-source-agreements --accept-package-agreements *>> $LOG
+  $code = $LASTEXITCODE
+  # -1978335189 / -1978335135 = уже установлено, обновлять нечего
+  if ($code -in 0, -1978335189, -1978335135) { Ok $name } else { Warn "$name - winget вернул ошибку $code (подробности: $LOG)" }
+}
+# если winget не справился с VS Code — качаем официальный установщик напрямую
+function InstallVSCode {
+  $exe = Join-Path $env:TEMP 'vscode-setup.exe'
+  try {
+    $ProgressPreference = 'SilentlyContinue'
+    Invoke-WebRequest -UseBasicParsing 'https://update.code.visualstudio.com/latest/win32-x64-user/stable' -OutFile $exe
+    Start-Process $exe -ArgumentList '/VERYSILENT', '/NORESTART', '/MERGETASKS=!runcode,addtopath' -Wait
+  } catch { Warn "VS Code не скачался: $_" }
 }
 function McpAdd($name) { # McpAdd name -- команда...
   claude mcp remove $name -s user *> $null
@@ -37,7 +51,7 @@ function McpAdd($name) { # McpAdd name -- команда...
 }
 
 Banner
-if (-not (Get-Command winget -ErrorAction SilentlyContinue)) {
+if (-not (Has winget)) {
   Write-Host "  Нет winget. Обнови 'App Installer' в Microsoft Store и запусти снова." -ForegroundColor Red; return
 }
 
@@ -51,12 +65,22 @@ Winget 'Python.Python.3.13' 'Python 3'
 Winget 'astral-sh.uv' 'uv'
 Winget 'Google.Chrome' 'Google Chrome'
 RefreshPath
+if (-not (Has code)) { Warn 'VS Code не найден — ставлю напрямую с сайта'; InstallVSCode; RefreshPath }
 
 # 2
 Step 'Claude Code (терминал)' 'Сам ИИ-агент: пишет код, правит файлы, запускает команды. Команда в терминале: claude'
-npm install -g @anthropic-ai/claude-code *> $null
+# официальный установщик (не зависит от Node.js); в отдельном процессе, чтобы его exit не закрыл это окно
+powershell -NoProfile -ExecutionPolicy Bypass -Command 'irm https://claude.ai/install.ps1 | iex' *>> $LOG
 RefreshPath
-if (Get-Command claude -ErrorAction SilentlyContinue) { Ok 'claude установлен' } else { Warn 'claude не найден — перезапусти PowerShell и запусти команду снова' }
+if (-not (Has claude) -and (Has npm.cmd)) { # запасной путь; npm.cmd, потому что npm.ps1 блокируется политикой PowerShell
+  npm.cmd install -g @anthropic-ai/claude-code *>> $LOG; RefreshPath
+}
+$localBin = Join-Path $HOME '.local\bin'
+$userPath = [Environment]::GetEnvironmentVariable('Path','User')
+if ((Test-Path "$localBin\claude.exe") -and ($userPath -notlike "*$localBin*")) {
+  [Environment]::SetEnvironmentVariable('Path', "$userPath;$localBin", 'User')
+}
+if (Has claude) { Ok 'claude установлен' } else { Warn "claude не установился (подробности: $LOG)" }
 
 # 3
 $EXTS = [ordered]@{
@@ -67,16 +91,24 @@ $EXTS = [ordered]@{
   'eamodio.gitlens'        = 'GitLens — кто и когда менял строку'
 }
 Step 'Расширения VS Code' 'Делают редактор удобнее.'
-foreach ($e in $EXTS.Keys) { code --install-extension $e --force *> $null; Ok $EXTS[$e] }
+if (Has code) {
+  foreach ($e in $EXTS.Keys) {
+    code --install-extension $e --force *>> $LOG
+    if ($LASTEXITCODE -eq 0) { Ok $EXTS[$e] } else { Warn "расширение $e не установилось" }
+  }
+} else { Warn 'пропускаю: VS Code не установлен' }
 
 # 4
 Step 'Плагины Claude Code' 'Готовые навыки: суперсилы для планирования, дизайн, свежая документация библиотек (Context7), коммиты, GitHub.'
-foreach ($m in 'anthropics/claude-plugins-official','https://github.com/DietrichGebert/ponytail','https://github.com/pbakaus/impeccable','https://github.com/Leonxlnx/taste-skill') {
-  claude plugin marketplace add $m *> $null
-}
-foreach ($p in 'superpowers@claude-plugins-official','frontend-design@claude-plugins-official','context7@claude-plugins-official','commit-commands@claude-plugins-official','github@claude-plugins-official','ponytail@ponytail','impeccable@impeccable','taste-skill@taste-skill') {
-  claude plugin install $p *> $null; Ok $p
-}
+if (Has claude) {
+  foreach ($m in 'anthropics/claude-plugins-official','https://github.com/DietrichGebert/ponytail','https://github.com/pbakaus/impeccable','https://github.com/Leonxlnx/taste-skill') {
+    claude plugin marketplace add $m *>> $LOG
+  }
+  foreach ($p in 'superpowers@claude-plugins-official','frontend-design@claude-plugins-official','context7@claude-plugins-official','commit-commands@claude-plugins-official','github@claude-plugins-official','ponytail@ponytail','impeccable@impeccable','taste-skill@taste-skill') {
+    claude plugin install $p *>> $LOG
+    if ($LASTEXITCODE -eq 0) { Ok $p } else { Warn "плагин $p не установился" }
+  }
+} else { Warn 'пропускаю: claude не установлен' }
 
 # 5
 Step 'Правила для Claude (CLAUDE.md)' 'Общие инструкции: работать через субагентов, экономить токены, проверять перед «готово». Файл: ~/.claude/CLAUDE.md'
@@ -92,6 +124,9 @@ else { Ok 'правила уже есть — не трогаю' }
 $MCP = Join-Path $HOME 'claude-mcp'
 Step 'MCP: Telegram, MAX, WhatsApp, VK' "MCP = «руки» Claude в мессенджерах: читать чаты, искать, отправлять сообщения. Код кладу в $MCP"
 New-Item -ItemType Directory -Force -Path $MCP | Out-Null
+if (-not ((Has git) -and (Has uv) -and (Has npm.cmd) -and (Has claude))) {
+  Warn 'пропускаю: нужны git, uv, Node.js и claude — запусти команду ещё раз в новом окне PowerShell'
+} else {
 foreach ($r in 'telegram-mcp','max-mcp','whatsapp-mcp') {
   $d = Join-Path $MCP $r
   if (Test-Path "$d\.git") { git -C $d pull -q *> $null } else { git clone -q "https://github.com/skiddgoddamn/$r.git" $d *> $null }
@@ -100,15 +135,16 @@ $tg = Join-Path $MCP 'telegram-mcp'; $mx = Join-Path $MCP 'max-mcp'; $wa = Join-
 if (-not (Test-Path "$tg\.env")) { Copy-Item "$tg\.env.example" "$tg\.env" }
 uv --directory $tg sync -q *> $null
 uv --directory $mx sync -q *> $null
-Push-Location $wa; npm install --silent *> $null; Pop-Location
+Push-Location $wa; npm.cmd install --silent *>> $LOG; Pop-Location
 McpAdd 'telegram-mcp' '--' uv --directory $tg run main.py
 McpAdd 'max-mcp'      '--' uv --directory $mx run python -m max_mcp.server
 McpAdd 'whatsapp'     '--' cmd /c "$wa\run-mcp.cmd"
 McpAdd 'vk' '-e' 'VK_ACCESS_TOKEN=ВСТАВЬ_ТОКЕН' '--' cmd /c npx -y full-vk-mcp
+}
 
 # 7
 Step 'MCP: Playwright (браузер)' 'Claude сам открывает сайты, кликает, заполняет формы и делает скриншоты.'
-McpAdd 'playwright' '--' cmd /c npx -y '@playwright/mcp@latest'
+if (Has claude) { McpAdd 'playwright' '--' cmd /c npx -y '@playwright/mcp@latest' } else { Warn 'пропускаю: claude не установлен' }
 
 # 8
 $proj = Join-Path $HOME 'claude-projects\my-first-project'
@@ -118,7 +154,7 @@ if (-not (Test-Path $proj)) {
   Set-Content -Encoding utf8 "$proj\README.md" "# My first project`n`nОткрой папку в VS Code и напиши Claude, что хочешь сделать."
   Set-Content -Encoding utf8 "$proj\CLAUDE.md" "# Проект`n`n- Код в src/, заметки в docs/.`n- Отвечай по-русски, объясняй просто."
   Set-Content -Encoding utf8 "$proj\.gitignore" "node_modules/`n.venv/`n__pycache__/`n.env`n.DS_Store"
-  git -C $proj init -q *> $null
+  if (Has git) { git -C $proj init -q *> $null }
   Ok 'создана'
 } else { Ok 'уже есть — не трогаю' }
 
@@ -128,14 +164,15 @@ $ok = $true
 $checks = [ordered]@{ 'VS Code'='code'; 'Git'='git'; 'Node.js'='node'; 'npm'='npm'; 'Python'='python'; 'uv'='uv'; 'Claude Code'='claude' }
 foreach ($name in $checks.Keys) {
   $c = Get-Command $checks[$name] -ErrorAction SilentlyContinue
-  if ($c) { $v = (& $checks[$name] --version 2>$null | Select-Object -First 1); Write-Host ("      ✔  {0,-12} {1,-22} {2}" -f $name, $v, $c.Source) -ForegroundColor Green }
+  $v = if ($c) { & $checks[$name] --version 2>$null | Select-Object -First 1 }
+  if ($v) { Write-Host ("      ✔  {0,-12} {1,-22} {2}" -f $name, $v, $c.Source) -ForegroundColor Green }
   else { Write-Host ("      ✘  {0,-12} не найден в PATH" -f $name) -ForegroundColor Red; $ok = $false }
 }
-$have = (code --list-extensions 2>$null)
+$have = if (Has code) { code --list-extensions 2>$null }
 foreach ($e in $EXTS.Keys) { if ($have -notcontains $e) { Write-Host "      ✘  расширение $e" -ForegroundColor Red; $ok = $false } }
 if ($ok) { Ok 'все расширения на месте' }
 Write-Host ''; Write-Host '      MCP-серверы:' -ForegroundColor DarkGray
-claude mcp list 2>$null | ForEach-Object { Write-Host "        $_" -ForegroundColor DarkGray }
+if (Has claude) { claude mcp list 2>$null | ForEach-Object { Write-Host "        $_" -ForegroundColor DarkGray } }
 
 # Памятка
 $guide = @"
@@ -169,4 +206,4 @@ $guide = @"
 Write-Host $guide -ForegroundColor White
 if ($ok) { Write-Host '  ✅  ГОТОВО!' -ForegroundColor Green }
 else { Write-Host '  ⚠  Почти готово. Пункты с ✘ — закрой PowerShell, открой заново и запусти команду ещё раз.' -ForegroundColor Yellow }
-code $proj
+if (Has code) { code $proj }
