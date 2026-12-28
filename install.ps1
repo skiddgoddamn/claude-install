@@ -66,6 +66,12 @@ Winget 'astral-sh.uv' 'uv'
 Winget 'Google.Chrome' 'Google Chrome'
 RefreshPath
 if (-not (Has code)) { Warn 'VS Code не найден — ставлю напрямую с сайта'; InstallVSCode; RefreshPath }
+# ярлык на рабочем столе (установщик сам его не создаёт)
+$vsExe = "$env:LOCALAPPDATA\Programs\Microsoft VS Code\Code.exe", "$env:ProgramFiles\Microsoft VS Code\Code.exe" | Where-Object { Test-Path $_ } | Select-Object -First 1
+if ($vsExe) {
+  $lnk = (New-Object -ComObject WScript.Shell).CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) 'Visual Studio Code.lnk'))
+  $lnk.TargetPath = $vsExe; $lnk.Save(); Ok 'ярлык VS Code на рабочем столе'
+}
 
 # 2
 Step 'Claude Code (терминал)' 'Сам ИИ-агент: пишет код, правит файлы, запускает команды. Команда в терминале: claude'
